@@ -1,7 +1,7 @@
 import { APP_NAME, BASE_DOCUMENT_TITLE, LMS_BASE_URL, VIEW_META } from './constants.js';
 import { saveCategoryOverrides } from './storage.js';
 import { emptyData, getInitialAcademicTermId, state } from './state.js';
-import { $, $$, escapeHtml, getInitials } from './utils.js';
+import { $, $$, getInitials } from './utils.js';
 import { emptyState, getTermScopedData, isAssignmentComplete } from './academic.js';
 import {
   bindGlobalAlarmGuards,
@@ -12,6 +12,8 @@ import {
   startDemoAlarmCountdown,
   triggerDemoAlarmBlocker
 } from './alarmEngine.js';
+import { api } from './api.js';
+import { createDemoData, demoUser } from './demo-data.js';
 import { renderOverviewView, stopDemoFocusTimer } from './views/overviewView.js';
 import { assignmentResultsHtml, renderAssignmentsView } from './views/assignmentsView.js';
 import { renderQuizzesView } from './views/quizzesView.js';
@@ -42,33 +44,6 @@ function showLoginAlert(message, type = 'error') {
   box.className = `alert alert--${type}`;
   box.textContent = message;
   box.hidden = false;
-}
-
-async function apiRequest(url, options = {}) {
-  const response = await fetch(url, {
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {})
-    },
-    ...options
-  });
-
-  let payload = {};
-  try {
-    payload = await response.json();
-  } catch (error) {
-    payload = {};
-  }
-
-  if (!response.ok) {
-    const err = new Error(payload.error || payload.message || `Permintaan gagal (${response.status})`);
-    err.status = response.status;
-    err.payload = payload;
-    throw err;
-  }
-
-  return payload;
 }
 
 function setSidebarOpen(open) {
@@ -214,6 +189,17 @@ async function fetchDashboardData({ silent = false } = {}) {
   const refreshBtn = $('#refresh-btn');
   const container = $('#view-container');
 
+  if (state.mode === 'demo') {
+    state.data = createDemoData();
+    state.academicTerm = getInitialAcademicTermId();
+    updatePendingBadge();
+    renderCurrentView();
+    if (silent) {
+      showToast('Data simulasi demo diperbarui.');
+    }
+    return;
+  }
+
   if (refreshBtn) {
     refreshBtn.disabled = true;
     refreshBtn.classList.add('loading');
@@ -223,7 +209,7 @@ async function fetchDashboardData({ silent = false } = {}) {
   }
 
   try {
-    const payload = await apiRequest('/api/dashboard');
+    const payload = await api.getDashboard();
     state.data = {
       courses: Array.isArray(payload.courses) ? payload.courses : [],
       assignments: Array.isArray(payload.assignments) ? payload.assignments : [],
@@ -231,10 +217,6 @@ async function fetchDashboardData({ silent = false } = {}) {
       grades: Array.isArray(payload.grades) ? payload.grades : [],
       errors: payload.errors || {}
     };
-
-    if (state.mode === 'demo') {
-      state.academicTerm = getInitialAcademicTermId();
-    }
 
     updatePendingBadge();
     renderCurrentView();
@@ -262,9 +244,10 @@ async function fetchDashboardData({ silent = false } = {}) {
   }
 }
 
-async function enterAuthenticatedShell(sessionPayload) {
-  state.mode = sessionPayload.mode || 'live';
-  state.user = sessionPayload.user || null;
+async function enterLiveSession(sessionPayload) {
+  resetDemoAlarm();
+  state.mode = 'live';
+  state.user = sessionPayload?.user || (sessionPayload?.name || sessionPayload?.username ? sessionPayload : null);
   state.academicTerm = getInitialAcademicTermId();
   state.view = 'overview';
 
@@ -273,12 +256,21 @@ async function enterAuthenticatedShell(sessionPayload) {
   requestNotificationPermission();
 
   await fetchDashboardData({ silent: false });
+}
 
-  if (state.mode === 'demo') {
-    startDemoAlarmCountdown(showToast);
-  } else {
-    resetDemoAlarm();
-  }
+function enterDemoSession() {
+  state.mode = 'demo';
+  state.user = demoUser;
+  state.data = createDemoData();
+  state.academicTerm = getInitialAcademicTermId();
+  state.view = 'overview';
+
+  updateUserShell();
+  setActiveScreen('app');
+  requestNotificationPermission();
+  updatePendingBadge();
+  renderCurrentView();
+  startDemoAlarmCountdown(showToast);
 }
 
 function handleSignedOut(message = '') {
@@ -305,6 +297,7 @@ function bindLoginEvents() {
   const ssoHelp = $('#sso-help');
   const ssoCancelBtn = $('#sso-cancel-btn');
   const ssoTokenForm = $('#sso-token-form');
+  const ssoCookieForm = $('#sso-cookie-form');
 
   togglePwdBtn?.addEventListener('click', () => {
     if (!passwordInput) return;
@@ -316,21 +309,26 @@ function bindLoginEvents() {
   ssoLaunchBtn?.addEventListener('click', () => {
     if (ssoHelp) ssoHelp.hidden = false;
     showLoginAlert(
-      'Login melalui tab SSO Tel-U yang baru dibuka, lalu tempel tautan redirect / token mobile di bawah ini.',
+      'Login melalui tab SSO Tel-U yang baru dibuka, lalu tempel tautan redirect / token mobile atau cookie MoodleSession di bawah ini.',
       'info'
     );
   });
 
-  ssoCancelBtn?.addEventListener('click', () => {
+  ssoCancelBtn?.addEventListener('click', async () => {
     if (ssoHelp) ssoHelp.hidden = true;
     showLoginAlert('');
+    try {
+      await api.cancelSso();
+    } catch (error) {
+      // Abaikan jika sesi SSO belum dimulai.
+    }
   });
 
   ssoTokenForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const rawValue = $('#sso-token-input')?.value.trim();
     if (!rawValue) {
-      showLoginAlert('Tempel URL callback moodlemobile:// atau token SSO terlebih dahulu.');
+      showLoginAlert('Tempel URL callback moodlemobile://, token SSO, atau MoodleSession terlebih dahulu.');
       return;
     }
 
@@ -340,13 +338,36 @@ function bindLoginEvents() {
 
     try {
       primeAlarmAudio();
-      const session = await apiRequest('/api/login', {
-        method: 'POST',
-        body: JSON.stringify({ ssoUrl: rawValue })
-      });
-      await enterAuthenticatedShell(session);
+      const isCookieInput = /^MoodleSession=/i.test(rawValue);
+      const session = isCookieInput
+        ? await api.completeSsoWithCookie(rawValue)
+        : await api.completeSso(rawValue);
+      await enterLiveSession(session);
     } catch (error) {
       showLoginAlert(error.message || 'Token SSO tidak valid atau sudah kedaluwarsa.');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  ssoCookieForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const cookieValue = $('#sso-cookie-input')?.value.trim();
+    if (!cookieValue) {
+      showLoginAlert('Masukkan nilai cookie MoodleSession terlebih dahulu.');
+      return;
+    }
+
+    const submitBtn = ssoCookieForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    showLoginAlert('');
+
+    try {
+      primeAlarmAudio();
+      const session = await api.completeSsoWithCookie(cookieValue);
+      await enterLiveSession(session);
+    } catch (error) {
+      showLoginAlert(error.message || 'Cookie MoodleSession tidak valid atau sudah kedaluwarsa.');
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -368,11 +389,8 @@ function bindLoginEvents() {
 
     try {
       primeAlarmAudio();
-      const session = await apiRequest('/api/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password })
-      });
-      await enterAuthenticatedShell(session);
+      const session = await api.login(username, password);
+      await enterLiveSession(session);
     } catch (error) {
       showLoginAlert(error.message || 'Gagal masuk ke LMS. Periksa kembali kredensial Anda.');
     } finally {
@@ -380,18 +398,10 @@ function bindLoginEvents() {
     }
   });
 
-  demoBtn?.addEventListener('click', async () => {
-    demoBtn.disabled = true;
+  demoBtn?.addEventListener('click', () => {
     showLoginAlert('');
-    try {
-      primeAlarmAudio();
-      const session = await apiRequest('/api/demo', { method: 'POST' });
-      await enterAuthenticatedShell(session);
-    } catch (error) {
-      showLoginAlert(error.message || 'Gagal memulai mode demo.');
-    } finally {
-      demoBtn.disabled = false;
-    }
+    primeAlarmAudio();
+    enterDemoSession();
   });
 }
 
@@ -423,10 +433,12 @@ function bindShellEvents() {
   });
 
   $('#logout-btn')?.addEventListener('click', async () => {
-    try {
-      await apiRequest('/api/logout', { method: 'POST' });
-    } catch (error) {
-      // Tetap bersihkan sesi client meskipun server merespons error.
+    if (state.mode !== 'demo') {
+      try {
+        await api.logout();
+      } catch (error) {
+        // Tetap bersihkan sesi client meskipun server merespons error.
+      }
     }
     handleSignedOut('Anda telah keluar dari Buff LMS.');
   });
@@ -492,9 +504,9 @@ async function bootstrap() {
   bindShellEvents();
 
   try {
-    const session = await apiRequest('/api/session');
-    if (session.authenticated) {
-      await enterAuthenticatedShell(session);
+    const session = await api.getSession();
+    if (session && (session.authenticated || session.user)) {
+      await enterLiveSession(session);
       return;
     }
   } catch (error) {
