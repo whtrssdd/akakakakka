@@ -16,3 +16,26 @@
 2. Salin berkas konfigurasi lingkungan:
    ```bash
    cp .env.example .env
+   ```
+3. Pasang dependensi:
+   ```bash
+   npm install
+   ```
+4. Jalankan server pengembangan:
+   ```bash
+   npm run dev
+   ```
+5. Buka `http://localhost:3000` di browser.
+
+## Variabel Lingkungan (`.env`)
+
+| Variabel | Default | Keterangan |
+| :--- | :--- | :--- |
+| `PORT` | `3000` | Port HTTP server Express |
+| `NODE_ENV` | `development` | Mode lingkungan (`development` / `production`) |
+| `SESSION_SECRET` | *random hex* | Kunci enkripsi cookie sesi server |
+| `COOKIE_SECURE` | `false` | Set `true` jika dijalankan di balik HTTPS / reverse proxy |
+| `MOODLE_BASE_URL` | `https://lms.telkomuniversity.ac.id` | URL dasar instance Moodle |
+| `MOODLE_SERVICE` | `moodle_mobile_app` | Nama layanan web service Moodle |
+| `MOODLE_URL_SCHEME` | `moodlemobile` | Skema tautan token SSO mobile |
+| `MOODLE_TIMEOUT_MS` | `15000` | Batas waktu permintaan HTTP ke Moodle (ms) |
