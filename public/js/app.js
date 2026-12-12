@@ -34,7 +34,7 @@ function showToast(message) {
 }
 
 function showLoginAlert(message, type = 'error') {
-  const box = $('#login-alert');
+  const box = $('#login-error');
   if (!box) return;
   if (!message) {
     box.hidden = true;
@@ -46,6 +46,19 @@ function showLoginAlert(message, type = 'error') {
   box.hidden = false;
 }
 
+function renderPartialErrors(errors = {}) {
+  const banner = $('#partial-errors');
+  if (!banner) return;
+  const messages = Object.values(errors || {}).filter(Boolean);
+  if (!messages.length) {
+    banner.hidden = true;
+    banner.textContent = '';
+    return;
+  }
+  banner.textContent = `Sebagian data LMS tidak termuat sempurna: ${messages.join(' · ')}`;
+  banner.hidden = false;
+}
+
 function setSidebarOpen(open) {
   const sidebar = $('#sidebar');
   const overlay = $('#sidebar-overlay');
@@ -55,7 +68,7 @@ function setSidebarOpen(open) {
 }
 
 function updatePendingBadge() {
-  const badge = $('#pending-count');
+  const badge = $('#assignment-count');
   if (!badge) return;
   const scoped = getTermScopedData();
   const pending = scoped.assignments.filter((item) => !isAssignmentComplete(item)).length;
@@ -69,12 +82,13 @@ function updateUserShell() {
   const subtitle = user.username || user.department || (state.mode === 'demo' ? 'Mode Simulasi Demo' : 'LMS Telkom University');
 
   if ($('#user-avatar')) $('#user-avatar').textContent = getInitials(name);
-  if ($('#user-name')) $('#user-name').textContent = name;
-  if ($('#user-subtitle')) $('#user-subtitle').textContent = subtitle;
+  if ($('#sidebar-user-name')) $('#sidebar-user-name').textContent = name;
+  if ($('#sidebar-user-username')) $('#sidebar-user-username').textContent = subtitle;
 
   const modeBadge = $('#mode-badge');
   if (modeBadge) {
     modeBadge.textContent = state.mode === 'demo' ? 'Mode Demo' : 'Live LMS';
+    modeBadge.hidden = false;
   }
 
   const demoBanner = $('#demo-banner');
@@ -113,7 +127,7 @@ function renderLoadingSkeleton(container) {
 }
 
 function renderCurrentView() {
-  const container = $('#view-container');
+  const container = $('#view-content');
   if (!container) return;
 
   const [title, subtitle] = VIEW_META[state.view] || VIEW_META.overview;
@@ -186,12 +200,13 @@ function switchView(nextView) {
 }
 
 async function fetchDashboardData({ silent = false } = {}) {
-  const refreshBtn = $('#refresh-btn');
-  const container = $('#view-container');
+  const refreshBtn = $('#refresh-button');
+  const container = $('#view-content');
 
   if (state.mode === 'demo') {
     state.data = createDemoData();
     state.academicTerm = getInitialAcademicTermId();
+    renderPartialErrors({});
     updatePendingBadge();
     renderCurrentView();
     if (silent) {
@@ -218,6 +233,7 @@ async function fetchDashboardData({ silent = false } = {}) {
       errors: payload.errors || {}
     };
 
+    renderPartialErrors(state.data.errors);
     updatePendingBadge();
     renderCurrentView();
 
@@ -251,6 +267,7 @@ async function enterLiveSession(sessionPayload) {
   state.academicTerm = getInitialAcademicTermId();
   state.view = 'overview';
 
+  if ($('#sso-help')) $('#sso-help').hidden = true;
   updateUserShell();
   setActiveScreen('app');
   requestNotificationPermission();
@@ -265,6 +282,7 @@ function enterDemoSession() {
   state.academicTerm = getInitialAcademicTermId();
   state.view = 'overview';
 
+  renderPartialErrors({});
   updateUserShell();
   setActiveScreen('app');
   requestNotificationPermission();
@@ -281,6 +299,7 @@ function handleSignedOut(message = '') {
   state.data = emptyData();
   state.view = 'overview';
   document.title = BASE_DOCUMENT_TITLE;
+  renderPartialErrors({});
   setSidebarOpen(false);
   setActiveScreen('login');
   if (message) {
@@ -291,13 +310,13 @@ function handleSignedOut(message = '') {
 function bindLoginEvents() {
   const loginForm = $('#login-form');
   const togglePwdBtn = $('#toggle-password');
-  const passwordInput = $('#password-input');
-  const demoBtn = $('#demo-login-btn');
-  const ssoLaunchBtn = $('#sso-launch-btn');
+  const passwordInput = $('#password');
+  const demoBtn = $('#demo-button');
+  const ssoStartBtn = $('#sso-start-button');
   const ssoHelp = $('#sso-help');
-  const ssoCancelBtn = $('#sso-cancel-btn');
-  const ssoTokenForm = $('#sso-token-form');
-  const ssoCookieForm = $('#sso-cookie-form');
+  const ssoCancelBtn = $('#sso-cancel-button');
+  const cookieForm = $('#cookie-complete-form');
+  const tokenForm = $('#sso-complete-form');
 
   togglePwdBtn?.addEventListener('click', () => {
     if (!passwordInput) return;
@@ -306,16 +325,16 @@ function bindLoginEvents() {
     togglePwdBtn.textContent = isPassword ? 'Sembunyikan' : 'Tampilkan';
   });
 
-  ssoLaunchBtn?.addEventListener('click', () => {
+  ssoStartBtn?.addEventListener('click', () => {
     if (ssoHelp) ssoHelp.hidden = false;
-    showLoginAlert(
-      'Login melalui tab SSO Tel-U yang baru dibuka, lalu tempel tautan redirect / token mobile atau cookie MoodleSession di bawah ini.',
-      'info'
-    );
+    showLoginAlert('');
+    setTimeout(() => $('#moodle-cookie')?.focus(), 100);
   });
 
   ssoCancelBtn?.addEventListener('click', async () => {
     if (ssoHelp) ssoHelp.hidden = true;
+    if ($('#moodle-cookie')) $('#moodle-cookie').value = '';
+    if ($('#sso-token')) $('#sso-token').value = '';
     showLoginAlert('');
     try {
       await api.cancelSso();
@@ -324,50 +343,49 @@ function bindLoginEvents() {
     }
   });
 
-  ssoTokenForm?.addEventListener('submit', async (event) => {
+  cookieForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const rawValue = $('#sso-token-input')?.value.trim();
-    if (!rawValue) {
-      showLoginAlert('Tempel URL callback moodlemobile://, token SSO, atau MoodleSession terlebih dahulu.');
-      return;
-    }
-
-    const submitBtn = ssoTokenForm.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
-    showLoginAlert('');
-
-    try {
-      primeAlarmAudio();
-      const isCookieInput = /^MoodleSession=/i.test(rawValue);
-      const session = isCookieInput
-        ? await api.completeSsoWithCookie(rawValue)
-        : await api.completeSso(rawValue);
-      await enterLiveSession(session);
-    } catch (error) {
-      showLoginAlert(error.message || 'Token SSO tidak valid atau sudah kedaluwarsa.');
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-    }
-  });
-
-  ssoCookieForm?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const cookieValue = $('#sso-cookie-input')?.value.trim();
+    const cookieValue = $('#moodle-cookie')?.value.trim();
     if (!cookieValue) {
-      showLoginAlert('Masukkan nilai cookie MoodleSession terlebih dahulu.');
+      showLoginAlert('Tempel nilai cookie MoodleSession terlebih dahulu.');
       return;
     }
 
-    const submitBtn = ssoCookieForm.querySelector('button[type="submit"]');
+    const submitBtn = $('#cookie-complete-button');
     if (submitBtn) submitBtn.disabled = true;
     showLoginAlert('');
 
     try {
       primeAlarmAudio();
       const session = await api.completeSsoWithCookie(cookieValue);
+      $('#moodle-cookie').value = '';
       await enterLiveSession(session);
     } catch (error) {
-      showLoginAlert(error.message || 'Cookie MoodleSession tidak valid atau sudah kedaluwarsa.');
+      showLoginAlert(error.message || 'Cookie MoodleSession tidak valid atau sesi Microsoft sudah kedaluwarsa.');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  tokenForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const launchValue = $('#sso-token')?.value.trim();
+    if (!launchValue) {
+      showLoginAlert('Tempel tautan token moodlemobile:// terlebih dahulu.');
+      return;
+    }
+
+    const submitBtn = $('#sso-complete-button');
+    if (submitBtn) submitBtn.disabled = true;
+    showLoginAlert('');
+
+    try {
+      primeAlarmAudio();
+      const session = await api.completeSso(launchValue);
+      $('#sso-token').value = '';
+      await enterLiveSession(session);
+    } catch (error) {
+      showLoginAlert(error.message || 'Tautan token Moodle tidak valid atau sudah kedaluwarsa.');
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -375,15 +393,15 @@ function bindLoginEvents() {
 
   loginForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const username = $('#username-input')?.value.trim();
+    const username = $('#username')?.value.trim();
     const password = passwordInput?.value || '';
 
     if (!username || !password) {
-      showLoginAlert('Masukkan username/NIM dan kata sandi LMS Anda.');
+      showLoginAlert('Masukkan username dan password Moodle Anda.');
       return;
     }
 
-    const submitBtn = loginForm.querySelector('button[type="submit"]');
+    const submitBtn = $('#login-button');
     if (submitBtn) submitBtn.disabled = true;
     showLoginAlert('');
 
@@ -417,7 +435,7 @@ function bindShellEvents() {
 
   $('#sidebar-overlay')?.addEventListener('click', () => setSidebarOpen(false));
 
-  $('#refresh-btn')?.addEventListener('click', () => {
+  $('#refresh-button')?.addEventListener('click', () => {
     fetchDashboardData({ silent: true });
   });
 
@@ -432,7 +450,7 @@ function bindShellEvents() {
     }
   });
 
-  $('#logout-btn')?.addEventListener('click', async () => {
+  $('#logout-button')?.addEventListener('click', async () => {
     if (state.mode !== 'demo') {
       try {
         await api.logout();
@@ -443,7 +461,7 @@ function bindShellEvents() {
     handleSignedOut('Anda telah keluar dari Buff LMS.');
   });
 
-  $('#view-container')?.addEventListener('click', (event) => {
+  $('#view-content')?.addEventListener('click', (event) => {
     const retryBtn = event.target.closest('[data-retry]');
     if (retryBtn) {
       fetchDashboardData({ silent: false });
@@ -477,7 +495,7 @@ function bindShellEvents() {
     }
   });
 
-  $('#view-container')?.addEventListener('change', (event) => {
+  $('#view-content')?.addEventListener('change', (event) => {
     const overrideSelect = event.target.closest('[data-category-override]');
     if (!overrideSelect) return;
 
@@ -508,6 +526,9 @@ async function bootstrap() {
     if (session && (session.authenticated || session.user)) {
       await enterLiveSession(session);
       return;
+    }
+    if (session?.ssoPending && $('#sso-help')) {
+      $('#sso-help').hidden = false;
     }
   } catch (error) {
     // Arahkan ke halaman login jika belum terautentikasi.
