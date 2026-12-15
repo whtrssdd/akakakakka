@@ -1,3 +1,126 @@
+/* Sidebar Help & Kritik Saran Fix */
+.sidebar-help {
+  margin-top: auto;
+  padding: 0.9rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.sidebar-help__head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
+}
+
+.sidebar-help svg,
+.sidebar-help__head svg {
+  width: 17px;
+  height: 17px;
+  fill: var(--primary, #b91c1c);
+  flex-shrink: 0;
+}
+
+.sidebar-help strong {
+  font-size: 0.84rem;
+  color: var(--text, #0f172a);
+}
+
+.sidebar-help p {
+  margin: 0 0 0.55rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-muted, #64748b);
+}
+
+.sidebar-help a {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--primary, #b91c1c);
+  text-decoration: none;
+}
+
+.sidebar-help a:hover {
+  text-decoration: underline;
+}
+
+.sidebar-feedback {
+  margin-top: 0.65rem;
+}
+
+.sidebar-feedback__link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  text-decoration: none;
+  color: var(--text, #0f172a);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.sidebar-feedback__link:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  text-decoration: none;
+}
+
+.sidebar-feedback__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--primary, #b91c1c);
+  flex-shrink: 0;
+}
+
+.sidebar-feedback__icon svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.sidebar-feedback__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.sidebar-feedback__text strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #991b1b;
+  line-height: 1.2;
+}
+
+.sidebar-feedback__text span {
+  font-size: 0.72rem;
+  color: #b91c1c;
+  line-height: 1.2;
+}
+
+.sidebar-user-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-user-info strong,
+.sidebar-user-info span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Buttons */
 .button {
   display: inline-flex;
@@ -93,6 +216,7 @@
   background: #ffffff;
   color: var(--text, #0f172a);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .icon-button svg {
@@ -986,9 +1110,13 @@
 
 /* Quiz Retake & Low Score Detection */
 .retake-panel {
-  border-left: 4px solid #d97706;
-  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+  border-left: 4px solid #64748b;
   margin-bottom: 1.25rem;
+}
+
+.retake-panel.has-retake {
+  border-left-color: #d97706;
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
 }
 
 .retake-panel__eyebrow {
@@ -998,6 +1126,29 @@
   letter-spacing: 0.04em;
   color: #b45309;
   margin-bottom: 0.25rem;
+}
+
+.retake-panel__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.retake-panel__controls label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted, #64748b);
+}
+
+.retake-empty-note {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border, #e2e8f0);
+  font-size: 0.84rem;
+  color: var(--text-muted, #475569);
 }
 
 .retake-list {
