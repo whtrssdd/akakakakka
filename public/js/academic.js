@@ -174,12 +174,102 @@ export function quizStatus(quiz) {
   return 'open';
 }
 
+function normalizeQuizTitle(title = '') {
+  return String(title)
+    .toLowerCase()
+    .replace(/^(kuis|quiz)\s*[:\-]\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function enrichQuizWithGrade(
+  quiz,
+  grades = state.data.grades,
+  threshold = state.quizRetakeThreshold ?? 75
+) {
+  const status = quizStatus(quiz);
+  let percentage = Number.isFinite(quiz.percentage) ? quiz.percentage : null;
+  let gradeDisplay = quiz.gradeDisplay || null;
+
+  if (percentage === null && Array.isArray(grades)) {
+    const quizTitleNorm = normalizeQuizTitle(quiz.title);
+    const matched = grades.find((gradeItem) => {
+      if (quiz.cmid && gradeItem.cmid && String(gradeItem.cmid) === String(quiz.cmid)) return true;
+      if (gradeItem.quizId && String(gradeItem.quizId) === String(quiz.id)) return true;
+      if (String(gradeItem.courseId) === String(quiz.courseId)) {
+        const gradeTitleNorm = normalizeQuizTitle(gradeItem.title);
+        if (
+          gradeTitleNorm
+          && quizTitleNorm
+          && (gradeTitleNorm === quizTitleNorm
+            || gradeTitleNorm.includes(quizTitleNorm)
+            || quizTitleNorm.includes(gradeTitleNorm))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    if (matched) {
+      if (Number.isFinite(matched.percentage)) {
+        percentage = matched.percentage;
+      } else if (Number.isFinite(matched.grade) && Number.isFinite(matched.gradeMax) && matched.gradeMax > 0) {
+        percentage = (matched.grade / matched.gradeMax) * 100;
+      }
+      gradeDisplay = matched.gradeDisplay || (Number.isFinite(percentage) ? `${Math.round(percentage)}%` : null);
+    }
+  }
+
+  const hasGrade = Number.isFinite(percentage);
+  const isUnlimitedAttempts = !Number.isFinite(quiz.attempts) || quiz.attempts <= 0;
+  const attemptsUsed = Number.isFinite(quiz.attemptsUsed)
+    ? quiz.attemptsUsed
+    : (hasGrade ? 1 : 0);
+  const remainingAttempts = isUnlimitedAttempts
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, quiz.attempts - attemptsUsed);
+
+  const canRetake = status === 'open'
+    && hasGrade
+    && percentage < threshold
+    && (isUnlimitedAttempts || remainingAttempts > 0);
+
+  return {
+    ...quiz,
+    status,
+    percentage,
+    gradeDisplay,
+    hasGrade,
+    attemptsUsed,
+    remainingAttempts,
+    isUnlimitedAttempts,
+    canRetake
+  };
+}
+
+export function getRetakeableQuizzes(
+  scoped = getTermScopedData(),
+  threshold = state.quizRetakeThreshold ?? 75
+) {
+  const gradePool = scoped.grades.length ? scoped.grades : state.data.grades;
+  return scoped.quizzes
+    .map((quiz) => enrichQuizWithGrade(quiz, gradePool, threshold))
+    .filter((quiz) => quiz.canRetake)
+    .sort((a, b) => {
+      const aClose = a.closeDate ? new Date(a.closeDate).getTime() : Number.POSITIVE_INFINITY;
+      const bClose = b.closeDate ? new Date(b.closeDate).getTime() : Number.POSITIVE_INFINITY;
+      if (aClose !== bClose) return aClose - bClose;
+      return a.percentage - b.percentage;
+    });
+}
+
 export function statusBadge(status) {
   const labels = {
     upcoming: 'Mendatang', overdue: 'Lewat tenggat', nodate: 'Tanpa tenggat',
     submitted: 'Sudah dikumpulkan', draft: 'Draft', not_submitted: 'Belum dikumpulkan',
     not_required: 'Tanpa pengumpulan', open: 'Dibuka', scheduled: 'Terjadwal',
-    closed: 'Ditutup', graded: 'Sudah dinilai'
+    closed: 'Ditutup', graded: 'Sudah dinilai', retake: 'Bisa Attempt Ulang'
   };
   return `<span class="badge badge--${status}">${labels[status] || status}</span>`;
 }
