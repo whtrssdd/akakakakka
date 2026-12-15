@@ -428,11 +428,6 @@ function bindShellEvents() {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
 
-  $('#menu-button')?.addEventListener('click', () => {
-    const isOpen = $('#sidebar')?.classList.contains('open');
-    setSidebarOpen(!isOpen);
-  });
-
   $('#sidebar-overlay')?.addEventListener('click', () => setSidebarOpen(false));
 
   $('#refresh-button')?.addEventListener('click', () => {
