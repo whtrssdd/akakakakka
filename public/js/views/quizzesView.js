@@ -34,12 +34,16 @@ function formatAttempts(enrichedQuiz) {
   return `${enrichedQuiz.attempts} kali`;
 }
 
+function formatPercentageValue(pct) {
+  return Number.isInteger(pct) ? `${pct}%` : `${Number(pct.toFixed(1))}%`;
+}
+
 function formatCurrentQuizScore(enrichedQuiz) {
   if (!enrichedQuiz.hasGrade) {
     return 'Belum ada nilai';
   }
-  const pct = Math.round(enrichedQuiz.percentage);
-  const label = enrichedQuiz.gradeDisplay ? `${enrichedQuiz.gradeDisplay} (${pct}%)` : `${pct}%`;
+  const pctText = formatPercentageValue(enrichedQuiz.percentage);
+  const label = enrichedQuiz.gradeDisplay ? `${enrichedQuiz.gradeDisplay} (${pctText})` : pctText;
   const isLow = enrichedQuiz.percentage < state.quizRetakeThreshold;
   return isLow
     ? `<span class="score-low">${escapeHtml(label)}</span>`
@@ -71,8 +75,11 @@ function filteredQuizzes() {
 function quizResultsHtml() {
   const quizzes = filteredQuizzes();
   if (!quizzes.length) {
+    const thresholdLabel = state.quizRetakeThreshold === 100
+      ? 'di bawah 100% (tidak 100%)'
+      : `di bawah ${state.quizRetakeThreshold}%`;
     const emptyMsg = state.quizFilter === 'retake'
-      ? `Tidak ada kuis terbuka dengan nilai di bawah ${state.quizRetakeThreshold}% yang masih memiliki sisa kesempatan attempt.`
+      ? `Tidak ada kuis terbuka dengan nilai ${thresholdLabel} yang masih memiliki sisa kesempatan attempt.`
       : state.quizSearch || state.quizFilter !== 'all' || state.quizCourse !== 'all'
         ? 'Coba ubah kata pencarian, tahun ajaran, atau filter status kuis.'
         : 'Belum ada jadwal kuis pada tahun ajaran ini.';
@@ -135,15 +142,20 @@ function quizResultsHtml() {
 function retakeBannerHtml() {
   const scoped = getTermScopedData();
   const retakeList = getRetakeableQuizzes(scoped, state.quizRetakeThreshold);
-  const thresholdOptions = [60, 70, 75, 80].map((val) => (
-    `<option value="${val}"${state.quizRetakeThreshold === val ? ' selected' : ''}>&lt; ${val}%</option>`
-  )).join('');
+  const thresholdOptions = [60, 70, 75, 80, 85, 90, 100].map((val) => {
+    const label = val === 100 ? '&lt; 100% (Tidak 100%)' : `&lt; ${val}%`;
+    return `<option value="${val}"${state.quizRetakeThreshold === val ? ' selected' : ''}>${label}</option>`;
+  }).join('');
+
+  const thresholdLabel = state.quizRetakeThreshold === 100
+    ? '< 100% (Tidak 100%)'
+    : `< ${state.quizRetakeThreshold}%`;
 
   return `<div class="retake-toolbar-banner${retakeList.length ? ' has-retake' : ''}">
     <div class="retake-toolbar-banner__text">
       <strong>${retakeList.length
-        ? `${retakeList.length} kuis bernilai rendah (< ${state.quizRetakeThreshold}%) masih bisa di-attempt ulang`
-        : `Tidak ada kuis terbuka dengan nilai < ${state.quizRetakeThreshold}% yang memiliki sisa attempt`}</strong>
+        ? `${retakeList.length} kuis bernilai ${escapeHtml(thresholdLabel)} masih bisa di-attempt ulang`
+        : `Tidak ada kuis terbuka dengan nilai ${escapeHtml(thresholdLabel)} yang memiliki sisa attempt`}</strong>
       <span>Pengecekan otomatis berdasarkan nilai kuis di LMS, status kuis aktif, dan sisa kuota percobaan.</span>
     </div>
     <div class="retake-toolbar-banner__controls">
