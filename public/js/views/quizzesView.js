@@ -4,8 +4,9 @@ import {
   academicTermSelectHtml,
   detectTaskCategory,
   emptyState,
+  enrichQuizWithGrade,
+  getRetakeableQuizzes,
   getTermScopedData,
-  quizStatus,
   selectedTermShortLabel,
   statusBadge,
   uniqueCoursesFrom
@@ -23,21 +24,45 @@ function formatDuration(quiz) {
   return 'Tidak dibatasi';
 }
 
-function formatAttempts(quiz) {
-  if (Number.isFinite(quiz.attempts) && quiz.attempts > 0) {
-    return `${quiz.attempts} kali`;
+function formatAttempts(enrichedQuiz) {
+  if (enrichedQuiz.isUnlimitedAttempts) {
+    return 'Tidak dibatasi';
   }
-  return 'Tidak dibatasi';
+  if (enrichedQuiz.hasGrade && enrichedQuiz.status === 'open') {
+    return `${enrichedQuiz.attempts} kali (sisa ${enrichedQuiz.remainingAttempts}x)`;
+  }
+  return `${enrichedQuiz.attempts} kali`;
+}
+
+function formatCurrentQuizScore(enrichedQuiz) {
+  if (!enrichedQuiz.hasGrade) {
+    return 'Belum ada nilai';
+  }
+  const pct = Math.round(enrichedQuiz.percentage);
+  const label = enrichedQuiz.gradeDisplay ? `${enrichedQuiz.gradeDisplay} (${pct}%)` : `${pct}%`;
+  const isLow = enrichedQuiz.percentage < state.quizRetakeThreshold;
+  return isLow
+    ? `<span class="score-low">${escapeHtml(label)}</span>`
+    : escapeHtml(label);
+}
+
+function getEnrichedScopedQuizzes() {
+  const scoped = getTermScopedData();
+  const gradePool = scoped.grades.length ? scoped.grades : state.data.grades;
+  return scoped.quizzes.map((item) => enrichQuizWithGrade(item, gradePool, state.quizRetakeThreshold));
 }
 
 function filteredQuizzes() {
-  const scoped = getTermScopedData();
+  const quizzes = getEnrichedScopedQuizzes();
   const search = state.quizSearch.toLowerCase();
-  return scoped.quizzes.filter((item) => {
+  return quizzes.filter((item) => {
     const courseId = String(item.courseId ?? item.course);
-    const status = quizStatus(item);
     const matchesCourse = state.quizCourse === 'all' || courseId === state.quizCourse;
-    const matchesFilter = state.quizFilter === 'all' || status === state.quizFilter;
+    const matchesFilter = state.quizFilter === 'all'
+      ? true
+      : state.quizFilter === 'retake'
+        ? item.canRetake
+        : item.status === state.quizFilter;
     const matchesSearch = `${item.title} ${item.course} ${item.description || ''}`.toLowerCase().includes(search);
     return matchesCourse && matchesFilter && matchesSearch;
   });
@@ -46,23 +71,22 @@ function filteredQuizzes() {
 function quizResultsHtml() {
   const quizzes = filteredQuizzes();
   if (!quizzes.length) {
-    return emptyState(
-      'Kuis tidak ditemukan',
-      state.quizSearch || state.quizFilter !== 'all' || state.quizCourse !== 'all'
+    const emptyMsg = state.quizFilter === 'retake'
+      ? `Tidak ada kuis terbuka dengan nilai di bawah ${state.quizRetakeThreshold}% yang masih memiliki sisa kesempatan attempt.`
+      : state.quizSearch || state.quizFilter !== 'all' || state.quizCourse !== 'all'
         ? 'Coba ubah kata pencarian, tahun ajaran, atau filter status kuis.'
-        : 'Belum ada jadwal kuis pada tahun ajaran ini.'
-    );
+        : 'Belum ada jadwal kuis pada tahun ajaran ini.';
+    return emptyState('Kuis tidak ditemukan', emptyMsg);
   }
 
   return `<div class="quiz-grid">${quizzes.map((item) => {
-    const status = quizStatus(item);
     const url = resolveActivityUrl(item, 'quiz');
     const category = detectTaskCategory(item, 'quiz');
     const alarmStateText = category.enabled
       ? `Alarm: ${category.leadHours.map((h) => (h >= 24 ? `H-${Math.round(h / 24)}` : `${h}j`)).join(', ')}`
       : 'Alarm Nonaktif';
 
-    return `<article class="quiz-card">
+    return `<article class="quiz-card${item.canRetake ? ' quiz-card--retake' : ''}">
       <div class="item-card-top">
         <div>
           <div class="item-badges-inline">
@@ -72,10 +96,21 @@ function quizResultsHtml() {
           <h2 class="item-title">${escapeHtml(item.title)}</h2>
           <p class="item-course">${escapeHtml(item.course)}</p>
         </div>
-        ${statusBadge(status)}
+        <div class="quiz-card__statuses">
+          ${item.canRetake ? statusBadge('retake') : ''}
+          ${statusBadge(item.status)}
+        </div>
       </div>
       ${item.description ? `<p class="item-description">${escapeHtml(item.description)}</p>` : ''}
       <div class="quiz-details">
+        <div class="quiz-detail">
+          <span>Nilai Saat Ini</span>
+          <strong>${formatCurrentQuizScore(item)}</strong>
+        </div>
+        <div class="quiz-detail">
+          <span>Kesempatan</span>
+          <strong>${escapeHtml(formatAttempts(item))}</strong>
+        </div>
         <div class="quiz-detail">
           <span>Mulai Dibuka</span>
           <strong>${escapeHtml(item.openDate ? formatDateTime(item.openDate) : 'Langsung tersedia')}</strong>
@@ -88,23 +123,43 @@ function quizResultsHtml() {
           <span>Durasi Pengerjaan</span>
           <strong>${escapeHtml(formatDuration(item))}</strong>
         </div>
-        <div class="quiz-detail">
-          <span>Kesempatan</span>
-          <strong>${escapeHtml(formatAttempts(item))}</strong>
-        </div>
       </div>
       <div class="item-actions">
         ${googleCalendarLink(item, 'Kuis')}
-        ${externalLink(url, 'Buka Kuis')}
+        ${externalLink(url, item.canRetake ? 'Attempt Ulang' : 'Buka Kuis')}
       </div>
     </article>`;
   }).join('')}</div>`;
 }
 
-function quizSummaryText() {
+function retakeBannerHtml() {
   const scoped = getTermScopedData();
-  const openCount = scoped.quizzes.filter((item) => quizStatus(item) === 'open').length;
-  const hiddenOld = state.data.quizzes.length - scoped.quizzes.length;
+  const retakeList = getRetakeableQuizzes(scoped, state.quizRetakeThreshold);
+  const thresholdOptions = [60, 70, 75, 80].map((val) => (
+    `<option value="${val}"${state.quizRetakeThreshold === val ? ' selected' : ''}>&lt; ${val}%</option>`
+  )).join('');
+
+  return `<div class="retake-toolbar-banner${retakeList.length ? ' has-retake' : ''}">
+    <div class="retake-toolbar-banner__text">
+      <strong>${retakeList.length
+        ? `${retakeList.length} kuis bernilai rendah (< ${state.quizRetakeThreshold}%) masih bisa di-attempt ulang`
+        : `Tidak ada kuis terbuka dengan nilai < ${state.quizRetakeThreshold}% yang memiliki sisa attempt`}</strong>
+      <span>Pengecekan otomatis berdasarkan nilai kuis di LMS, status kuis aktif, dan sisa kuota percobaan.</span>
+    </div>
+    <div class="retake-toolbar-banner__controls">
+      <label for="quiz-retake-threshold">Batas Nilai:</label>
+      <select id="quiz-retake-threshold" class="course-filter" aria-label="Batas nilai rendah kuis">
+        ${thresholdOptions}
+      </select>
+    </div>
+  </div>`;
+}
+
+function quizSummaryText() {
+  const quizzes = getEnrichedScopedQuizzes();
+  const openCount = quizzes.filter((item) => item.status === 'open').length;
+  const retakeCount = quizzes.filter((item) => item.canRetake).length;
+  const hiddenOld = state.data.quizzes.length - quizzes.length;
   const courseLink = courseLmsUrl(state.quizCourse);
   const lmsAnchor = courseLink
     ? ` · <a href="${escapeHtml(courseLink)}" target="_blank" rel="noopener noreferrer">Buka Course di LMS ↗</a>`
@@ -112,23 +167,26 @@ function quizSummaryText() {
   const hiddenNote = hiddenOld > 0 && state.academicTerm !== 'all'
     ? ` (${hiddenOld} kuis tahun ajaran lain disembunyikan)`
     : '';
-  return `Menampilkan ${filteredQuizzes().length} dari ${scoped.quizzes.length} kuis (${escapeHtml(selectedTermShortLabel())}) · ${openCount} sedang dibuka${hiddenNote}.${lmsAnchor}`;
+  return `Menampilkan ${filteredQuizzes().length} dari ${quizzes.length} kuis (${escapeHtml(selectedTermShortLabel())}) · ${openCount} dibuka · ${retakeCount} bisa perbaikan nilai${hiddenNote}.${lmsAnchor}`;
 }
 
 export function renderQuizzesView(container, { onTermChange }) {
+  const scoped = getTermScopedData();
+  const retakeCount = getRetakeableQuizzes(scoped, state.quizRetakeThreshold).length;
   const filters = [
     ['all', 'Semua'],
+    ['retake', `Perbaikan Nilai (${retakeCount})`],
     ['open', 'Dibuka'],
     ['scheduled', 'Terjadwal'],
     ['closed', 'Ditutup']
   ];
-  const scoped = getTermScopedData();
   const courses = uniqueCoursesFrom(scoped.courses, scoped.quizzes);
   if (state.quizCourse !== 'all' && !courses.some((course) => course.id === state.quizCourse)) {
     state.quizCourse = 'all';
   }
 
   container.innerHTML = `
+    <div id="quiz-retake-banner">${retakeBannerHtml()}</div>
     <div class="toolbar buff-toolbar">
       <div class="buff-toolbar__top">
         <div class="buff-search">
@@ -152,7 +210,15 @@ export function renderQuizzesView(container, { onTermChange }) {
   const updateResults = () => {
     $('#quiz-results').innerHTML = quizResultsHtml();
     $('#quiz-summary').innerHTML = quizSummaryText();
+    const updatedCount = getRetakeableQuizzes(getTermScopedData(), state.quizRetakeThreshold).length;
+    const retakeBtn = container.querySelector('[data-quiz-filter="retake"]');
+    if (retakeBtn) retakeBtn.textContent = `Perbaikan Nilai (${updatedCount})`;
   };
+
+  $('#quiz-retake-threshold').addEventListener('change', (event) => {
+    state.quizRetakeThreshold = Number(event.target.value) || 75;
+    renderQuizzesView(container, { onTermChange });
+  });
 
   $('#quiz-term').addEventListener('change', (event) => onTermChange(event.target.value));
   $('#quiz-search').addEventListener('input', (event) => {
