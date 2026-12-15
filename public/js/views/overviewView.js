@@ -1,9 +1,10 @@
 import { state } from '../state.js';
-import { $, escapeHtml, icon, resolveActivityUrl } from '../utils.js';
+import { $, escapeHtml, externalLink, formatDateTime, icon, resolveActivityUrl } from '../utils.js';
 import {
   academicTermSelectHtml,
   averageGrade,
   detectTaskCategory,
+  getRetakeableQuizzes,
   getTermScopedData,
   isAssignmentComplete,
   isOverdueAssignment,
@@ -74,6 +75,48 @@ function deadlineHtml(item) {
   </div>`;
 }
 
+function renderRetakeQuizSection(retakeQuizzes) {
+  if (!retakeQuizzes.length) return '';
+
+  return `
+    <section class="panel retake-panel" aria-label="Peluang perbaikan nilai kuis">
+      <div class="panel-header">
+        <div>
+          <span class="retake-panel__eyebrow">DETEKSI NILAI KUIS (&lt; ${state.quizRetakeThreshold}%) · MASIH BISA DI-ATTEMPT ULANG</span>
+          <h2>Peluang Perbaikan Nilai Kuis (${retakeQuizzes.length})</h2>
+          <p>Kuis berikut memiliki nilai yang masih rendah namun jadwal masih dibuka dan kuota percobaan tersedia.</p>
+        </div>
+        <button class="panel-link" type="button" data-open-view="quizzes" data-preset-quiz-retake>Lihat di tab Kuis →</button>
+      </div>
+      <div class="retake-list">
+        ${retakeQuizzes.map((quiz) => {
+          const url = resolveActivityUrl(quiz, 'quiz');
+          const remainingLabel = quiz.isUnlimitedAttempts
+            ? 'Attempt tidak dibatasi'
+            : `Sisa ${quiz.remainingAttempts}x attempt (dari ${quiz.attempts}x)`;
+          const scoreLabel = quiz.gradeDisplay
+            ? `${quiz.gradeDisplay} (${Math.round(quiz.percentage)}%)`
+            : `${Math.round(quiz.percentage)}%`;
+
+          return `<article class="retake-item">
+            <div class="retake-item__main">
+              <div class="item-badges-inline">
+                <span class="badge badge--retake">Nilai: ${escapeHtml(scoreLabel)}</span>
+                <span class="alarm-pill">${escapeHtml(remainingLabel)}</span>
+              </div>
+              <strong>${escapeHtml(quiz.title)}</strong>
+              <p>${escapeHtml(quiz.course)} · Ditutup: ${escapeHtml(quiz.closeDate ? formatDateTime(quiz.closeDate) : 'Tanpa batas waktu')}</p>
+            </div>
+            <div class="retake-item__actions">
+              ${externalLink(url, 'Attempt Ulang')}
+            </div>
+          </article>`;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
 function formatFocusClock(totalSeconds) {
   const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
   const secs = String(totalSeconds % 60).padStart(2, '0');
@@ -133,6 +176,7 @@ export function renderOverviewView(container, { onTermChange, onNotify }) {
   const openQuizzes = scoped.quizzes.filter((item) => quizStatus(item) === 'open').length;
   const average = averageGrade(scoped.grades);
   const deadlines = getDeadlines(scoped);
+  const retakeQuizzes = getRetakeableQuizzes(scoped);
   const hiddenOldCount = state.data.assignments.length - scoped.assignments.length;
   const firstName = (state.user?.name || 'Mahasiswa').split(' ')[0];
   const today = new Intl.DateTimeFormat('id-ID', {
@@ -164,6 +208,7 @@ export function renderOverviewView(container, { onTermChange, onNotify }) {
           : `Belum ada tugas mendesak pada ${escapeHtml(selectedTermShortLabel())}. Nikmati waktu belajar Anda!`}</p></div>
       <div class="welcome-date">${escapeHtml(today)}</div>
     </section>
+    ${renderRetakeQuizSection(retakeQuizzes)}
     ${renderDemoGamificationSection()}
     <section class="stats-grid" aria-label="Statistik akademik">
       <article class="stat-card"><div class="stat-icon stat-icon--red">${icon('task')}</div><div class="stat-info"><strong class="stat-value">${upcomingAssignments}</strong><span class="stat-label">Tugas mendatang</span></div></article>
@@ -193,6 +238,10 @@ export function renderOverviewView(container, { onTermChange, onNotify }) {
     </div>`;
 
   $('#overview-term-filter').addEventListener('change', (event) => onTermChange(event.target.value));
+
+  container.querySelector('[data-preset-quiz-retake]')?.addEventListener('click', () => {
+    state.quizFilter = 'retake';
+  });
 
   if (state.mode === 'demo') {
     const rerender = () => renderOverviewView(container, { onTermChange, onNotify });
