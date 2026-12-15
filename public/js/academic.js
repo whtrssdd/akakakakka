@@ -174,6 +174,16 @@ export function quizStatus(quiz) {
   return 'open';
 }
 
+function parseNumericPercentage(value) {
+  if (Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const cleaned = value.replace('%', '').replace(',', '.').trim();
+    const parsed = Number.parseFloat(cleaned);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 function normalizeQuizTitle(title = '') {
   return String(title)
     .toLowerCase()
@@ -188,7 +198,7 @@ export function enrichQuizWithGrade(
   threshold = state.quizRetakeThreshold ?? 75
 ) {
   const status = quizStatus(quiz);
-  let percentage = Number.isFinite(quiz.percentage) ? quiz.percentage : null;
+  let percentage = parseNumericPercentage(quiz.percentage);
   let gradeDisplay = quiz.gradeDisplay || null;
 
   if (percentage === null && Array.isArray(grades)) {
@@ -196,6 +206,7 @@ export function enrichQuizWithGrade(
     const matched = grades.find((gradeItem) => {
       if (quiz.cmid && gradeItem.cmid && String(gradeItem.cmid) === String(quiz.cmid)) return true;
       if (gradeItem.quizId && String(gradeItem.quizId) === String(quiz.id)) return true;
+      if (gradeItem.iteminstance && String(gradeItem.iteminstance) === String(quiz.id)) return true;
       if (String(gradeItem.courseId) === String(quiz.courseId)) {
         const gradeTitleNorm = normalizeQuizTitle(gradeItem.title);
         if (
@@ -212,23 +223,23 @@ export function enrichQuizWithGrade(
     });
 
     if (matched) {
-      if (Number.isFinite(matched.percentage)) {
-        percentage = matched.percentage;
-      } else if (Number.isFinite(matched.grade) && Number.isFinite(matched.gradeMax) && matched.gradeMax > 0) {
-        percentage = (matched.grade / matched.gradeMax) * 100;
+      percentage = parseNumericPercentage(matched.percentage);
+      if (percentage === null && Number.isFinite(Number(matched.grade)) && Number.isFinite(Number(matched.gradeMax)) && Number(matched.gradeMax) > 0) {
+        percentage = (Number(matched.grade) / Number(matched.gradeMax)) * 100;
       }
       gradeDisplay = matched.gradeDisplay || (Number.isFinite(percentage) ? `${Math.round(percentage)}%` : null);
     }
   }
 
   const hasGrade = Number.isFinite(percentage);
-  const isUnlimitedAttempts = !Number.isFinite(quiz.attempts) || quiz.attempts <= 0;
-  const attemptsUsed = Number.isFinite(quiz.attemptsUsed)
-    ? quiz.attemptsUsed
+  const maxAttempts = Number(quiz.attempts);
+  const isUnlimitedAttempts = !Number.isFinite(maxAttempts) || maxAttempts <= 0;
+  const attemptsUsed = Number.isFinite(Number(quiz.attemptsUsed))
+    ? Number(quiz.attemptsUsed)
     : (hasGrade ? 1 : 0);
   const remainingAttempts = isUnlimitedAttempts
     ? Number.POSITIVE_INFINITY
-    : Math.max(0, quiz.attempts - attemptsUsed);
+    : Math.max(0, maxAttempts - attemptsUsed);
 
   const canRetake = status === 'open'
     && hasGrade
@@ -281,4 +292,4 @@ export function emptyState(title, description, retry = false) {
     <p>${escapeHtml(description)}</p>
     ${retry ? '<button class="button button--primary" type="button" data-retry>Coba Lagi</button>' : ''}
   </div>`;
-}
+} 
