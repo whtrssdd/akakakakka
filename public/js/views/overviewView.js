@@ -75,44 +75,69 @@ function deadlineHtml(item) {
   </div>`;
 }
 
+function formatPercentageValue(pct) {
+  return Number.isInteger(pct) ? `${pct}%` : `${Number(pct.toFixed(1))}%`;
+}
+
 function renderRetakeQuizSection(retakeQuizzes) {
-  if (!retakeQuizzes.length) return '';
+  const hasRetake = retakeQuizzes.length > 0;
+  const thresholdOptions = [60, 70, 75, 80, 85, 90, 100].map((val) => {
+    const label = val === 100 ? '&lt; 100% (Tidak 100%)' : `&lt; ${val}%`;
+    return `<option value="${val}"${state.quizRetakeThreshold === val ? ' selected' : ''}>${label}</option>`;
+  }).join('');
+
+  const thresholdLabel = state.quizRetakeThreshold === 100
+    ? '< 100% (Tidak 100%)'
+    : `< ${state.quizRetakeThreshold}%`;
 
   return `
-    <section class="panel retake-panel" aria-label="Peluang perbaikan nilai kuis">
+    <section class="panel retake-panel${hasRetake ? ' has-retake' : ''}" aria-label="Radar perbaikan nilai kuis">
       <div class="panel-header">
         <div>
-          <span class="retake-panel__eyebrow">DETEKSI NILAI KUIS (&lt; ${state.quizRetakeThreshold}%) · MASIH BISA DI-ATTEMPT ULANG</span>
-          <h2>Peluang Perbaikan Nilai Kuis (${retakeQuizzes.length})</h2>
-          <p>Kuis berikut memiliki nilai yang masih rendah namun jadwal masih dibuka dan kuota percobaan tersedia.</p>
+          <span class="retake-panel__eyebrow">RADAR PERBAIKAN NILAI KUIS · BATAS ${escapeHtml(thresholdLabel.toUpperCase())}</span>
+          <h2>${hasRetake
+            ? `Peluang Perbaikan Nilai Kuis (${retakeQuizzes.length})`
+            : 'Radar Perbaikan Nilai Kuis'}</h2>
+          <p>${hasRetake
+            ? 'Kuis berikut memiliki nilai di bawah batas namun jadwal masih dibuka dan kuota percobaan tersedia.'
+            : `Memeriksa kuis terbuka yang nilainya ${escapeHtml(thresholdLabel)} dan masih memiliki sisa kesempatan attempt.`}</p>
         </div>
-        <button class="panel-link" type="button" data-open-view="quizzes" data-preset-quiz-retake>Lihat di tab Kuis →</button>
+        <div class="retake-panel__controls">
+          <label for="overview-retake-threshold">Batas Nilai:</label>
+          <select id="overview-retake-threshold" class="course-filter" aria-label="Batas nilai rendah kuis">
+            ${thresholdOptions}
+          </select>
+          <button class="panel-link" type="button" data-open-view="quizzes" data-preset-quiz-retake>Buka Tab Kuis →</button>
+        </div>
       </div>
-      <div class="retake-list">
-        ${retakeQuizzes.map((quiz) => {
-          const url = resolveActivityUrl(quiz, 'quiz');
-          const remainingLabel = quiz.isUnlimitedAttempts
-            ? 'Attempt tidak dibatasi'
-            : `Sisa ${quiz.remainingAttempts}x attempt (dari ${quiz.attempts}x)`;
-          const scoreLabel = quiz.gradeDisplay
-            ? `${quiz.gradeDisplay} (${Math.round(quiz.percentage)}%)`
-            : `${Math.round(quiz.percentage)}%`;
+      ${hasRetake
+        ? `<div class="retake-list">
+            ${retakeQuizzes.map((quiz) => {
+              const url = resolveActivityUrl(quiz, 'quiz');
+              const remainingLabel = quiz.isUnlimitedAttempts
+                ? 'Attempt tidak dibatasi'
+                : `Sisa ${quiz.remainingAttempts}x attempt (dari ${quiz.attempts}x)`;
+              const pctText = formatPercentageValue(quiz.percentage);
+              const scoreLabel = quiz.gradeDisplay
+                ? `${quiz.gradeDisplay} (${pctText})`
+                : pctText;
 
-          return `<article class="retake-item">
-            <div class="retake-item__main">
-              <div class="item-badges-inline">
-                <span class="badge badge--retake">Nilai: ${escapeHtml(scoreLabel)}</span>
-                <span class="alarm-pill">${escapeHtml(remainingLabel)}</span>
-              </div>
-              <strong>${escapeHtml(quiz.title)}</strong>
-              <p>${escapeHtml(quiz.course)} · Ditutup: ${escapeHtml(quiz.closeDate ? formatDateTime(quiz.closeDate) : 'Tanpa batas waktu')}</p>
-            </div>
-            <div class="retake-item__actions">
-              ${externalLink(url, 'Attempt Ulang')}
-            </div>
-          </article>`;
-        }).join('')}
-      </div>
+              return `<article class="retake-item">
+                <div class="retake-item__main">
+                  <div class="item-badges-inline">
+                    <span class="badge badge--retake">Nilai: ${escapeHtml(scoreLabel)}</span>
+                    <span class="alarm-pill">${escapeHtml(remainingLabel)}</span>
+                  </div>
+                  <strong>${escapeHtml(quiz.title)}</strong>
+                  <p>${escapeHtml(quiz.course)} · Ditutup: ${escapeHtml(quiz.closeDate ? formatDateTime(quiz.closeDate) : 'Tanpa batas waktu')}</p>
+                </div>
+                <div class="retake-item__actions">
+                  ${externalLink(url, 'Attempt Ulang')}
+                </div>
+              </article>`;
+            }).join('')}
+          </div>`
+        : `<p class="retake-empty-note">Tidak ditemukan kuis terbuka dengan nilai ${escapeHtml(thresholdLabel)} yang masih memiliki sisa kuota percobaan pada periode ini.</p>`}
     </section>
   `;
 }
@@ -238,6 +263,11 @@ export function renderOverviewView(container, { onTermChange, onNotify }) {
     </div>`;
 
   $('#overview-term-filter').addEventListener('change', (event) => onTermChange(event.target.value));
+
+  $('#overview-retake-threshold')?.addEventListener('change', (event) => {
+    state.quizRetakeThreshold = Number(event.target.value) || 75;
+    renderOverviewView(container, { onTermChange, onNotify });
+  });
 
   container.querySelector('[data-preset-quiz-retake]')?.addEventListener('click', () => {
     state.quizFilter = 'retake';
