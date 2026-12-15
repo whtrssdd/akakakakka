@@ -23,6 +23,7 @@ export const state = {
   quizFilter: 'all',
   quizCourse: 'all',
   quizSearch: '',
+  quizRetakeThreshold: 75,
   gradeCourse: 'all',
   gradeSearch: '',
   demoGamification: {
